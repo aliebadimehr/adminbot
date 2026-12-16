@@ -24,14 +24,46 @@ python jobs.py migrate
 ./start.sh
 ```
 
-برای توقف از Ctrl+C یا SIGTERM استفاده کنید. در Docker با دستور زیر و فایل تنظیمات خصوصی خارج از مخزن، یک volume مشترک برای مهاجرت و اجرا به کار ببرید. در فایل تنظیمات BOT_DB را برابر /data/adminbot.db بگذارید.
+برای توقف اجرای مستقیم از Ctrl+C یا SIGTERM استفاده کنید.
+
+## Docker Compose
+
+Docker Desktop یا Docker Engine با افزونه Compose نصب کنید. در ریشه پروژه فایل خصوصی `.env` با دسترسی ۶۰۰ بسازید و مقادیر BOT_TOKEN، ADMIN_IDS، CHANNEL_ID و BOT_TZ را به شکل KEY=value وارد کنید. متغیرهای صادرشده در shell اولویت دارند. برای QA فقط از مشخصات آزمایشی و نام پروژه جداگانه مثل `COMPOSE_PROJECT_NAME=adminbotqa` استفاده کنید. نام پروژه را ثابت نگه دارید تا volume همان بماند.
 
 ```sh
-docker build -t adminbot .
-docker run --rm --env-file /secure/adminbot.env -v adminbot-data:/data adminbot python jobs.py migrate
-docker run --name adminbot --env-file /secure/adminbot.env -v adminbot-data:/data adminbot
-docker stop adminbot
+docker compose version
+docker compose config -q
+docker compose build
+docker compose run --rm bot python jobs.py migrate
+docker compose up -d
+docker compose ps
+docker compose logs --tail 50 -f bot
+docker compose stop bot
+docker compose start bot
+docker compose restart bot
 ```
+
+مهاجرت فقط با دستور صریح بالا انجام می‌شود. برای ارتقا ابتدا توقف و پشتیبان‌گیری، سپس build، مهاجرت و up را انجام دهید. Compose مسیر BOT_DB را در volume نام‌دار data برابر /data/adminbot.db قرار می‌دهد. با DB_FILE فقط نام فایل را تغییر دهید. از `down -v` پرهیز کنید. سیاست unless-stopped است. برای تأیید سلامت، وضعیت فرایند، خطاهای logs و پاسخ /jobs در گفتگوی مجاز را بررسی کنید. برنامه با polling اجرا می‌شود و پورت ورودی ندارد.
+
+### پشتیبان‌گیری و بازیابی Compose
+
+برای هر پشتیبان یک پوشه خصوصی تازه بیرون مخزن بسازید. مسیر را نگه دارید.
+
+```sh
+docker compose stop bot
+backup=$(mktemp -d "$HOME/adminbot-backup.XXXXXX")
+echo "$backup"
+docker compose run --rm -v "$backup:/backup" bot python jobs.py backup /backup/snapshot.db
+```
+
+برای ادامه عادی `docker compose start bot` را اجرا کنید. برای بازیابی، بات را متوقف نگه دارید، backup را روی همان مسیر تنظیم کنید و در فایل تازه بازیابی کنید.
+
+```sh
+docker compose run --rm -v "$backup:/backup:ro" bot python -c 'import shutil; shutil.copyfileobj(open("/backup/snapshot.db","rb"),open("/data/restored.db","xb"))'
+docker compose run --rm -e BOT_DB=/data/restored.db bot python -c 'import jobs; jobs.check(); assert jobs.query("PRAGMA integrity_check")[0][0]=="ok"; print([tuple(r) for r in jobs.query("SELECT id,due,status FROM jobs WHERE status != ?", ("sent",))])'
+```
+
+در صورت موفقیت بررسی و تطبیق موارد معوق با کانال، `DB_FILE=restored.db` را در .env تنظیم و `docker compose up -d --force-recreate` اجرا کنید. اگر پست معوق قبلاً منتشر شده، پیش از رفع مغایرت بات را روشن نکنید. برای بازیابی بعدی نام تازه انتخاب کنید.
 
 ## استفاده
 
@@ -55,6 +87,15 @@ python jobs.py migrate
 ```
 
 برای بازیابی، هنگام توقف برنامه BOT_DB را به یک کپی از پشتیبان سالم اشاره دهید. پیش از راه‌اندازی، برنامه‌های معوق را با کانال تطبیق دهید تا بازیابی نسخه قدیمی باعث انتشار مجدد نشود.
+
+## آزمون واقعی تلگرام پس از مجوز
+
+1. بات QA را با مجوز انتشار در کانال آزمایشی قرار دهید. دو شناسه A و B را مجاز کنید. حساب C باید از /start و /jobs پاسخی نگیرد.
+2. A و B هم‌زمان پیش‌نویس بسازند. متن با دو URL و عکس با کپشن را پیش‌نمایش، ویرایش و تأیید کنید. مقصد هر دو دکمه و جدایی محتوا را کنترل کنید. یک پیش‌نویس را لغو کنید.
+3. عکس کپشن‌دار را فوروارد کنید. شناسه تکرارشده در بدنه و انتها را تغییر دهید. فقط خط آخر باید عوض شود. قالب‌بندی، عکس و نبود سربرگ فوروارد را در کانال بررسی کنید.
+4. /preview را دوبار بزنید. تأیید قبلی باید رد شود. دکمه تازه را سریع دوبار بزنید و تنها یک انتشار را بررسی کنید.
+5. سه پست برای پنج دقیقه بعد بسازید. از /jobs یکی را ویرایش و دیگری را لغو کنید. قبل از موعد `docker compose restart bot` بزنید. دو پست باقی‌مانده باید با محتوای نهایی هرکدام یک بار منتشر شوند.
+6. در QA مجوز انتشار را موقتاً بردارید و یک ارسال زمان‌دار را بررسی کنید. پس از بازگرداندن مجوز و restart، ارسال ناموفق نباید خودکار تکرار شود. نتیجه نامشخص را با بررسی دستی کانال تطبیق دهید.
 
 ## چک‌لیست انتشار نهایی
 

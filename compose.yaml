@@ -1,0 +1,17 @@
+services:
+  bot:
+    build: .
+    working_dir: /app
+    restart: unless-stopped
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:?Set BOT_TOKEN in the environment file}
+      ADMIN_IDS: ${ADMIN_IDS:?Set ADMIN_IDS in the environment file}
+      CHANNEL_ID: ${CHANNEL_ID:?Set CHANNEL_ID in the environment file}
+      BOT_TZ: ${BOT_TZ:-Asia/Tehran}
+      BOT_DB: /data/${DB_FILE:-adminbot.db}
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - data:/data
+
+volumes:
+  data:
