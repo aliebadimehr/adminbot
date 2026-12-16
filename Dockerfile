@@ -6,10 +6,10 @@ WORKDIR /app
 
 # Upgrade pip and install aiogram directly
 RUN pip install --upgrade pip && \
-    pip install --no-cache-dir aiogram==3.25.0
+    pip install --no-cache-dir aiogram==3.25.0 tzdata
 
-# Copy all files
-COPY . .
+# Copy application modules
+COPY tg.py posts.py jobs.py ./
 
 # Command to run bot
 CMD ["python", "tg.py"]
