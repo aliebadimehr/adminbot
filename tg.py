@@ -19,7 +19,22 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.filters import CommandStart, BaseFilter
 
-API_TOKEN = ""
+
+def required_token():
+    token = os.environ.get("BOT_TOKEN", "").strip()
+    if not token:
+        raise SystemExit("BOT_TOKEN is required and must not be blank")
+    return token
+
+
+class SafeFormatter(logging.Formatter):
+    def format(self, record):
+        if record.exc_info or record.name.startswith(("aiogram", "aiohttp", "asyncio")):
+            error = record.exc_info[0].__name__ if record.exc_info else "event"
+            return f"{record.levelname} {record.name} {error}"
+        return super().format(record).replace(bot.token, "[redacted]")
+
+
 ADMIN_ID = 7947733356
 CHANNEL_ID = -1003880102647
 
@@ -27,7 +42,7 @@ ADMINS = {int(x) for x in os.getenv("ADMIN_IDS", str(ADMIN_ID)).split(",")}
 CHANNEL_ID = int(os.getenv("CHANNEL_ID", str(CHANNEL_ID)))
 ZONE = ZoneInfo(os.getenv("BOT_TZ", "Asia/Tehran"))
 FORMAT = "%Y-%m-%d %H:%M"
-bot = Bot(token=os.getenv("BOT_TOKEN", API_TOKEN))
+bot = Bot(token=required_token())
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage, events_isolation=SimpleEventIsolation())
 STALE = "این درخواست منقضی شده است. از /preview یا /jobs استفاده کنید."
@@ -305,4 +320,10 @@ async def main():
 
 
 if __name__ == '__main__':
-    asyncio.run(main())
+    handler = logging.StreamHandler()
+    handler.setFormatter(SafeFormatter())
+    logging.basicConfig(handlers=[handler], force=True)
+    try:
+        asyncio.run(main())
+    except Exception as exc:
+        raise SystemExit(f"Bot stopped: {type(exc).__name__}. Check configuration and migrations.") from None

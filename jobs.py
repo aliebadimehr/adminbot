@@ -7,6 +7,12 @@ DB = os.getenv("BOT_DB", "adminbot.db")
 
 
 def connect():
+    if DB != ":memory:":
+        fd = os.open(DB, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
     db = sqlite3.connect(DB)
     db.row_factory = sqlite3.Row
     return db
@@ -84,6 +90,8 @@ if __name__ == "__main__":
         migrate()
     elif len(sys.argv) == 3 and sys.argv[1] == "backup":
         check()
+        with open(sys.argv[2], "xb") as output:
+            os.fchmod(output.fileno(), 0o600)
         with closing(connect()) as db, closing(sqlite3.connect(sys.argv[2])) as target:
             db.backup(target)
     else:

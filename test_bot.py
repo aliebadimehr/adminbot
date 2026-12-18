@@ -11,7 +11,9 @@ from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.methods import SendMessage, SendPhoto, EditMessageText
 
 import jobs
-import tg
+
+with patch.dict(os.environ, {"BOT_TOKEN": "123456:test"}):
+    import tg
 
 
 class BotTests(unittest.IsolatedAsyncioTestCase):
@@ -203,3 +205,26 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         await self.feed(callback=key)
         await self.feed(callback=confirm)
         self.assertEqual(len(self.published()), 1)
+
+
+class SecurityTests(unittest.TestCase):
+    def test_missing_and_blank_token(self):
+        for env in ({}, {"BOT_TOKEN": "  "}):
+            with patch.dict(os.environ, env, clear=True):
+                with self.assertRaisesRegex(SystemExit, "BOT_TOKEN is required"):
+                    tg.required_token()
+
+    def test_secret_redaction(self):
+        import logging
+        for name in ("root", "aiogram.dispatcher"):
+            record = logging.LogRecord(name, logging.ERROR, "", 0, "error %s", (tg.bot.token,), None)
+            self.assertNotIn(tg.bot.token, tg.SafeFormatter().format(record))
+
+    def test_private_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "qa.db")
+            with patch.object(jobs, "DB", path):
+                jobs.migrate()
+                os.chmod(path, 0o644)
+                jobs.check()
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)

@@ -14,7 +14,14 @@ Python 3.14 و SQLite 3.35 یا جدیدتر لازم است. مقادیر زی�
 | BOT_TZ | نام منطقه زمانی IANA، پیش‌فرض Asia/Tehran |
 | BOT_DB | مسیر پایگاه داده، پیش‌فرض adminbot.db در پوشه اجرا |
 
-برای سه مقدار اول، در نبود متغیر محیطی مقادیر قدیمی سورس استفاده می‌شوند. پیش از اجرا هر سه را صریحاً تنظیم کنید.
+BOT_TOKEN اجباری است. در اجرای مستقیم آن را با ورودی مخفی در محیط فرایند قرار دهید. در Compose از فایل محلی .env با مجوز ۶۰۰ استفاده کنید. خروجی کامل docker compose config و docker inspect می‌تواند توکن را نمایش دهد. برای اعتبارسنجی از config -q استفاده کنید.
+
+در Bash یا Zsh برای اجرای مستقیم:
+
+```sh
+read -rs BOT_TOKEN
+export BOT_TOKEN
+```
 
 ```sh
 python3.14 -m venv .venv
@@ -28,7 +35,7 @@ python jobs.py migrate
 
 ## Docker Compose
 
-Docker Desktop یا Docker Engine با افزونه Compose نصب کنید. در ریشه پروژه فایل خصوصی `.env` با دسترسی ۶۰۰ بسازید و مقادیر BOT_TOKEN، ADMIN_IDS، CHANNEL_ID و BOT_TZ را به شکل KEY=value وارد کنید. متغیرهای صادرشده در shell اولویت دارند. برای QA فقط از مشخصات آزمایشی و نام پروژه جداگانه مثل `COMPOSE_PROJECT_NAME=adminbotqa` استفاده کنید. نام پروژه را ثابت نگه دارید تا volume همان بماند.
+Docker Desktop یا Docker Engine با افزونه Compose نصب کنید. در ریشه پروژه فایل خصوصی `.env` با دسترسی ۶۰۰ بسازید و مقادیر BOT_TOKEN، ADMIN_IDS، CHANNEL_ID و BOT_TZ را به شکل KEY=value وارد کنید. متغیرهای صادرشده در shell اولویت دارند. برای اتصال به Volume قبلی QA مقادیر `COMPOSE_PROJECT_NAME=adminbot-real-5a72879` و `DB_FILE=realqa.db` را نگه دارید. قبل از اجرا `unset BOT_TOKEN` بزنید تا مقدار قدیمی shell جایگزین فایل نشود. نام پروژه را ثابت نگه دارید تا volume همان بماند.
 
 ```sh
 docker compose version
@@ -47,19 +54,20 @@ docker compose restart bot
 
 ### پشتیبان‌گیری و بازیابی Compose
 
-برای هر پشتیبان یک پوشه خصوصی تازه بیرون مخزن بسازید. مسیر را نگه دارید.
+کانتینر با UID و GID برابر 10001 اجرا می‌شود. مالک پوشه داده و فایل‌های SQLite باید همین کاربر باشد. مجوز پوشه ۷۰۰ و فایل‌ها ۶۰۰ است. برای هر پشتیبان یک پوشه خصوصی تازه بیرون مخزن بسازید. مسیر را نگه دارید.
 
 ```sh
 docker compose stop bot
 backup=$(mktemp -d "$HOME/adminbot-backup.XXXXXX")
 echo "$backup"
-docker compose run --rm -v "$backup:/backup" bot python jobs.py backup /backup/snapshot.db
+docker compose run --rm -T bot python -c 'import tempfile, sqlite3, jobs, sys, shutil; jobs.check(); f=tempfile.NamedTemporaryFile(); jobs.connect().backup(sqlite3.connect(f.name)); shutil.copyfileobj(f,sys.stdout.buffer)' > "$backup/snapshot.db"
+chmod 600 "$backup/snapshot.db"
 ```
 
 برای ادامه عادی `docker compose start bot` را اجرا کنید. برای بازیابی، بات را متوقف نگه دارید، backup را روی همان مسیر تنظیم کنید و در فایل تازه بازیابی کنید.
 
 ```sh
-docker compose run --rm -v "$backup:/backup:ro" bot python -c 'import shutil; shutil.copyfileobj(open("/backup/snapshot.db","rb"),open("/data/restored.db","xb"))'
+docker compose run --rm -T bot python -c 'import os, shutil, sys; os.umask(0o077); shutil.copyfileobj(sys.stdin.buffer,open("/data/restored.db","xb"))' < "$backup/snapshot.db"
 docker compose run --rm -e BOT_DB=/data/restored.db bot python -c 'import jobs; jobs.check(); assert jobs.query("PRAGMA integrity_check")[0][0]=="ok"; print([tuple(r) for r in jobs.query("SELECT id,due,status FROM jobs WHERE status != ?", ("sent",))])'
 ```
 
@@ -99,7 +107,7 @@ python jobs.py migrate
 
 ## چک‌لیست انتشار نهایی
 
-- توکن قبلی را باطل و تعویض کنید. مقادیر ثابت حساس و fallback را حذف و پیکربندی امن اجباری را بررسی کنید. تا آن زمان ایمیج را خصوصی نگه دارید.
+- اگر توکن در تاریخچه یا ایمیج‌های قدیمی افشا شده است، پیش از انتشار عمومی آن را در BotFather تعویض کنید. دسترسی به فایل محیطی، Docker و نسخه‌های پشتیبان را محدود کنید.
 - آزمون‌ها، ساخت Docker و تست تلگرام در کانال آزمایشی را انجام دهید.
 - مدیران، کانال، مجوز ارسال، منطقه زمانی، پشتیبان، مهاجرت و volume پایدار را کنترل کنید.
 - تنها یک poller فعال باشد. توقف، شروع مجدد و وضعیت ارسال‌های نامشخص را بررسی کنید.

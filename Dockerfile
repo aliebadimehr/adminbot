@@ -11,5 +11,9 @@ RUN pip install --upgrade pip && \
 # Copy application modules
 COPY tg.py posts.py jobs.py ./
 
+RUN install -d -m 0700 -o 10001 -g 10001 /data
+ENV BOT_DB=/data/adminbot.db
+USER 10001:10001
+
 # Command to run bot
 CMD ["python", "tg.py"]
